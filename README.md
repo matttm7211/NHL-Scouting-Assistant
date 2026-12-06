@@ -1,4 +1,4 @@
-# Your project's name
+# NHL Scouting Assistant
 
 ## The Plan
 
