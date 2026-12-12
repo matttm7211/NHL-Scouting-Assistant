@@ -172,6 +172,7 @@ def build_player_season_stats(skater_stats, goalie_stats, valid_team_ids, valid_
                 "ot_losses": None,
                 "saves": None,
                 "save_pct": None,
+                "shots_against": None,
                 "gaa": None,
                 "shutouts": None,
             }
@@ -203,6 +204,7 @@ def build_player_season_stats(skater_stats, goalie_stats, valid_team_ids, valid_
                 "ot_losses": row["otLosses"],
                 "saves": row["saves"],
                 "save_pct": row["savePct"],
+                "shots_against": row["shotsAgainst"],
                 "gaa": row["goalsAgainstAverage"],
                 "shutouts": row["shutouts"],
             }
@@ -290,6 +292,7 @@ def create_schema(conn):
             ot_losses INTEGER,
             saves INTEGER,
             save_pct DOUBLE,
+            shots_against INTEGER,
             gaa DOUBLE,
             shutouts INTEGER,
             PRIMARY KEY (player_id, season)

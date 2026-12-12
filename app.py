@@ -164,7 +164,15 @@ def _(conn):
             where_clauses.append("tier.tier = ?")
             params.append(tier_by_situation[team_situation])
 
-        order_by = "pss.points DESC" if position_type == "skater" else "pss.save_pct DESC"
+        # A player with only a handful of games can show an extreme rate
+        # (one shutout in one start is a 1.000 save pct). Instead of hiding
+        # small samples, we pull each player's rate toward the league
+        # average by an amount that shrinks as their own sample grows -
+        # GOALIE_K and SKATER_K are how many "league-average" games/shots
+        # we blend in. A goalie with far more than 150 shots faced is barely
+        # affected; one with only a handful is pulled close to average.
+        GOALIE_K = 150  # pseudo shots-against
+        SKATER_K = 20  # pseudo games played
 
         sql = f"""
             WITH tier AS (
@@ -173,6 +181,13 @@ def _(conn):
                     season,
                     NTILE(3) OVER (PARTITION BY season ORDER BY point_pct DESC) AS tier
                 FROM standings
+            ),
+            league AS (
+                SELECT
+                    SUM(points) * 1.0 / NULLIF(SUM(games_played), 0) AS avg_points_per_game,
+                    SUM(saves) * 1.0 / NULLIF(SUM(shots_against), 0) AS avg_save_pct
+                FROM player_season_stats
+                WHERE season = ? AND position_type = ?
             )
             SELECT
                 p.full_name,
@@ -188,19 +203,31 @@ def _(conn):
                 pss.wins,
                 pss.losses,
                 pss.save_pct,
+                pss.shots_against,
                 pss.shutouts,
                 s.points AS team_points,
-                s.point_pct AS team_point_pct
+                s.point_pct AS team_point_pct,
+                ROUND(
+                    CASE
+                        WHEN pss.position_type = 'goalie' THEN
+                            (pss.saves + ? * league.avg_save_pct) / NULLIF(pss.shots_against + ?, 0)
+                        ELSE
+                            (pss.points + ? * league.avg_points_per_game) / NULLIF(pss.games_played + ?, 0)
+                    END,
+                    4
+                ) AS score
             FROM player_season_stats pss
             JOIN players p ON pss.player_id = p.player_id
             JOIN teams t ON pss.team_id = t.team_id
             JOIN standings s ON pss.team_id = s.team_id AND pss.season = s.season
             JOIN tier ON tier.team_id = pss.team_id AND tier.season = pss.season
+            CROSS JOIN league
             WHERE {" AND ".join(where_clauses)}
-            ORDER BY {order_by}
+            ORDER BY score DESC
             LIMIT 15
         """
-        cursor = conn.execute(sql, params)
+        full_params = [season, position_type, GOALIE_K, GOALIE_K, SKATER_K, SKATER_K] + params
+        cursor = conn.execute(sql, full_params)
         return rows_to_dicts(cursor), position_type
 
     return (find_candidates,)
@@ -236,7 +263,10 @@ def _(
 def _(alt, candidates, mo, pl, position_type, run_button):
     mo.stop(not run_button.value or not candidates)
 
-    metric = "points" if position_type == "skater" else "save_pct"
+    # score (not the raw points/save_pct) is what the table is ranked by, so
+    # the chart shows the same thing: a small-sample standout won't tower
+    # over a proven full-season player here the way the raw rate would.
+    raw_metric = "points" if position_type == "skater" else "save_pct"
     # Altair needs a real dataframe (not a plain list of dicts) to read each
     # column's type - polars is already installed alongside marimo, so we
     # avoid adding pandas just for this.
@@ -246,10 +276,10 @@ def _(alt, candidates, mo, pl, position_type, run_button):
         .mark_bar()
         .encode(
             x=alt.X("full_name:N", sort="-y", title="Player"),
-            y=alt.Y(f"{metric}:Q", title=metric),
-            tooltip=["full_name", "team_full_name", metric],
+            y=alt.Y("score:Q", title="score (sample-size adjusted)"),
+            tooltip=["full_name", "team_full_name", raw_metric, "score", "games_played"],
         )
-        .properties(title=f"Candidates by {metric}")
+        .properties(title="Candidates by score")
     )
     chart
     return
