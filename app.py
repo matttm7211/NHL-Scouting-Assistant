@@ -778,6 +778,7 @@ def _(FANTASY_SEASON, conn):
 
         sql = """
             SELECT
+                p.player_id,
                 p.full_name,
                 t.team_id,
                 pss.points,
@@ -793,6 +794,40 @@ def _(FANTASY_SEASON, conn):
         return rows_to_dicts(cursor)
 
     return (fantasy_leaderboard,)
+
+
+@app.cell
+def _(FANTASY_SEASON, conn, fantasy_leaderboard, mo):
+    def verify_fantasy_points(player_id):
+        """Recomputes fantasy_points for one player straight from the raw
+        player_season_stats table - goals*3 + assists*2 - independently of
+        the SQL in fantasy_leaderboard() above, so this isn't just trusting
+        that the query's own arithmetic is right. This is the README's
+        'how I know these numbers are right' check, and it runs every time
+        this cell runs (not just something described in prose)."""
+        goals, assists = conn.execute(
+            "SELECT goals, assists FROM player_season_stats "
+            "WHERE season = ? AND player_id = ? AND position_type = 'skater'",
+            [FANTASY_SEASON, player_id],
+        ).fetchone()
+        return round(goals * 3 + assists * 2, 1)
+
+    _top = fantasy_leaderboard()[0]
+    _recomputed = verify_fantasy_points(_top["player_id"])
+    _matches = _recomputed == _top["fantasy_points"]
+
+    verify_display = mo.callout(
+        mo.md(
+            f"**Check:** the dashboard's top skater by fantasy points is "
+            f"**{_top['full_name']}**. `fantasy_leaderboard()`'s SQL query "
+            f"says `{_top['fantasy_points']}` fantasy points; recomputing "
+            f"`goals * 3 + assists * 2` straight from the raw "
+            f"`player_season_stats` row (bypassing the query entirely) gives "
+            f"`{_recomputed}`. **{'These match.' if _matches else 'These do NOT match - something is wrong.'}**"
+        ),
+        kind="success" if _matches else "danger",
+    )
+    return (verify_display,)
 
 
 @app.cell
@@ -859,6 +894,7 @@ def _(
     scouting_results_display,
     swap_panel_display,
     swap_resolve_display,
+    verify_display,
 ):
     scouting_tab = mo.vstack(
         [
@@ -882,7 +918,7 @@ def _(
             roster_display,
         ]
     )
-    dashboard_tab = mo.vstack([mo.md("## Dashboard"), dashboard_display])
+    dashboard_tab = mo.vstack([mo.md("## Dashboard"), dashboard_display, verify_display])
 
     mo.tabs(
         {
