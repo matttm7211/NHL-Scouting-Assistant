@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.25.1"
-app = marimo.App(width="medium")
+app = marimo.App(width="full")
 
 
 @app.cell
@@ -87,9 +87,9 @@ def _(mo):
 def _(OPENROUTER_API_KEY, OPENROUTER_MODEL, json, requests):
     def parse_scouting_need(sentence):
         """Sends the scout's sentence to an OpenRouter model and gets back
-        a position, an age ceiling, and a team-situation signal, as JSON.
-        This is the AI step: it turns free text into the exact parameters
-        the SQL query below needs.
+        a position, an age ceiling, a team-situation signal, and a specific
+        team name if one was mentioned, as JSON. This is the AI step: it
+        turns free text into the exact parameters the SQL query below needs.
         """
         system_prompt = (
             "You read a hockey scout's one-sentence description of the player "
@@ -98,7 +98,10 @@ def _(OPENROUTER_API_KEY, OPENROUTER_MODEL, json, requests):
             '("F" means any forward, "any" means the sentence does not say); '
             '"age_ceiling": a whole number max age if the sentence implies one '
             '(e.g. "young" means 25), otherwise null; '
-            '"team_situation": one of "contending", "bubble", "rebuilding", or "any". '
+            '"team_situation": one of "contending", "bubble", "rebuilding", or "any"; '
+            '"team": the NHL team mentioned, in whatever form the sentence used '
+            '(a city, a nickname, or a full name, e.g. "Rangers" or "New Jersey '
+            'Devils"), or null if no specific team is mentioned. '
             "Reply with only the JSON object and nothing else."
         )
         response = requests.post(
@@ -163,6 +166,14 @@ def _(conn):
         if team_situation in tier_by_situation:
             where_clauses.append("tier.tier = ?")
             params.append(tier_by_situation[team_situation])
+
+        team = filters.get("team")
+        if team:
+            # Match either the team's tri-code (if the AI happened to return
+            # one) or a substring of its full name, so "Rangers" matches
+            # "New York Rangers" and "NJD" matches via the exact code.
+            where_clauses.append("(t.full_name ILIKE ? OR t.team_id = ?)")
+            params.extend([f"%{team}%", team.upper()])
 
         # A player with only a handful of games can show an extreme rate
         # (one shutout in one start is a 1.000 save pct). Instead of hiding
@@ -253,7 +264,7 @@ def _(
         candidates, position_type = find_candidates(season_input.value, filters)
         scouting_results_display = mo.vstack(
             [
-                mo.md(f"AI read this as: `{filters}`"),
+                mo.callout(mo.md(f"AI read this as: `{filters}`"), kind="info"),
                 mo.ui.table(candidates, label=f"Top {len(candidates)} candidates"),
             ]
         )
@@ -273,12 +284,14 @@ def _(alt, candidates, mo, pl, position_type):
         # column's type - polars is already installed alongside marimo, so we
         # avoid adding pandas just for this.
         candidates_df = pl.DataFrame(candidates)
+        # Horizontal bars (name on y, value on x) so player names read
+        # left-to-right instead of being rotated or truncated on an x-axis.
         scouting_chart_display = (
             alt.Chart(candidates_df)
             .mark_bar()
             .encode(
-                x=alt.X("full_name:N", sort="-y", title="Player"),
-                y=alt.Y("score:Q", title="score (sample-size adjusted)"),
+                y=alt.Y("full_name:N", sort="-x", title="Player"),
+                x=alt.X("score:Q", title="score (sample-size adjusted)"),
                 tooltip=["full_name", "team_full_name", raw_metric, "score", "games_played"],
             )
             .properties(title="Candidates by score")
@@ -382,6 +395,12 @@ def _(FANTASY_SEASON, conn):
             where_clauses.append("(? - EXTRACT(YEAR FROM p.birth_date)) <= ?")
             params.extend([season_start_year, age_ceiling])
 
+        team = filters.get("team")
+        if team:
+            # Same team-name matching the scouting query above uses.
+            where_clauses.append("(t.full_name ILIKE ? OR t.team_id = ?)")
+            params.extend([f"%{team}%", team.upper()])
+
         sql = f"""
             SELECT
                 p.player_id,
@@ -449,7 +468,10 @@ def _(
             label=f"{len(fantasy_candidates)} matching players - check the ones to add",
         )
         fantasy_search_display = mo.vstack(
-            [mo.md(f"AI read this as: `{fantasy_filters}`"), candidate_table]
+            [
+                mo.callout(mo.md(f"AI read this as: `{fantasy_filters}`"), kind="info"),
+                candidate_table,
+            ]
         )
     return candidate_table, fantasy_search_display
 
@@ -479,6 +501,7 @@ def _(
     else:
         checked_players = candidate_table.value
         status_lines = []
+        status_kind = "success"
 
         if mode_toggle.value == "Watchlist":
             _watchlist = dict(get_watchlist())
@@ -506,6 +529,7 @@ def _(
             status_lines.append(f"Added {added_count} player(s) to your roster.")
 
             if overflow:
+                status_kind = "warn"
                 # Only the first overflowing player gets a swap prompt right
                 # away, to keep the drop-someone panel to one decision at a
                 # time - the simplest version of this that still works.
@@ -522,7 +546,7 @@ def _(
                         "position limits - check them again once this swap is resolved."
                     )
 
-        add_status_display = mo.md("\n\n".join(status_lines))
+        add_status_display = mo.callout(mo.md("\n\n".join(status_lines)), kind=status_kind)
     return (add_status_display,)
 
 
@@ -550,8 +574,11 @@ def _(BUCKET_LABELS, get_pending_swap, get_roster, mo):
         )
         confirm_swap_button = mo.ui.run_button(label="Confirm swap")
         cancel_swap_button = mo.ui.run_button(label="Cancel")
-        swap_panel_display = mo.vstack(
-            [drop_table, mo.hstack([confirm_swap_button, cancel_swap_button])]
+        swap_panel_display = mo.callout(
+            mo.vstack(
+                [drop_table, mo.hstack([confirm_swap_button, cancel_swap_button])]
+            ),
+            kind="warn",
         )
     return (
         cancel_swap_button,
@@ -577,12 +604,15 @@ def _(
         swap_resolve_display = mo.md("")
     elif cancel_swap_button.value:
         set_pending_swap(None)
-        swap_resolve_display = mo.md("Swap cancelled - the new player was not added.")
+        swap_resolve_display = mo.callout(
+            mo.md("Swap cancelled - the new player was not added."), kind="neutral"
+        )
     else:
         chosen_to_drop = drop_table.value
         if len(chosen_to_drop) != 1:
-            swap_resolve_display = mo.md(
-                "Pick exactly one player to drop, then click **Confirm swap** again."
+            swap_resolve_display = mo.callout(
+                mo.md("Pick exactly one player to drop, then click **Confirm swap** again."),
+                kind="warn",
             )
         else:
             _roster = dict(get_roster())
@@ -590,7 +620,9 @@ def _(
             _roster[pending_swap["incoming"]["player_id"]] = pending_swap["incoming"]
             set_roster(_roster)
             set_pending_swap(None)
-            swap_resolve_display = mo.md(f"Swapped in {pending_swap['incoming']['full_name']}.")
+            swap_resolve_display = mo.callout(
+                mo.md(f"Swapped in {pending_swap['incoming']['full_name']}."), kind="success"
+            )
     return (swap_resolve_display,)
 
 
@@ -601,15 +633,28 @@ def _(get_roster, get_watchlist, mo):
     for _player in _roster.values():
         counts[_player["position_bucket"]] += 1
 
+    roster_stats_display = mo.hstack(
+        [
+            mo.stat(value=f"{counts['F']}/15", label="Forwards", bordered=True),
+            mo.stat(value=f"{counts['D']}/12", label="Defensemen", bordered=True),
+            mo.stat(value=f"{counts['G']}/3", label="Goalies", bordered=True),
+        ],
+        gap=2,
+    )
+
     roster_display = mo.vstack(
         [
-            mo.md(
-                f"**Your roster** - forwards {counts['F']}/15, "
-                f"defensemen {counts['D']}/12, goalies {counts['G']}/3"
+            mo.md("**Your team**"),
+            roster_stats_display,
+            mo.hstack(
+                [
+                    mo.ui.table(list(_roster.values()), label="Roster"),
+                    mo.ui.table(list(get_watchlist().values()), label="Watchlist"),
+                ],
+                widths=[1, 1],
+                gap=2,
+                align="start",
             ),
-            mo.ui.table(list(_roster.values()), label="Roster"),
-            mo.md("**Your watchlist**"),
-            mo.ui.table(list(get_watchlist().values()), label="Watchlist"),
         ]
     )
     return (roster_display,)
@@ -646,12 +691,14 @@ def _(FANTASY_SEASON, conn):
 @app.cell
 def _(alt, fantasy_leaderboard, get_roster, mo, pl):
     leaderboard_df = pl.DataFrame(fantasy_leaderboard())
+    # Horizontal bars (name on y, value on x) so player names read
+    # left-to-right instead of being rotated or truncated on an x-axis.
     leaderboard_chart = (
         alt.Chart(leaderboard_df)
         .mark_bar()
         .encode(
-            x=alt.X("full_name:N", sort="-y", title="Player"),
-            y=alt.Y("fantasy_points:Q"),
+            y=alt.Y("full_name:N", sort="-x", title="Player"),
+            x=alt.X("fantasy_points:Q"),
             tooltip=["full_name", "points", "fantasy_points"],
         )
         .properties(title="Top 10 skaters by fantasy points, 2023-24")
@@ -664,8 +711,8 @@ def _(alt, fantasy_leaderboard, get_roster, mo, pl):
             alt.Chart(roster_df)
             .mark_bar()
             .encode(
-                x=alt.X("full_name:N", sort="-y", title="Player"),
-                y=alt.Y("fantasy_points:Q"),
+                y=alt.Y("full_name:N", sort="-x", title="Player"),
+                x=alt.X("fantasy_points:Q"),
                 color=alt.Color("position_bucket:N", title="Position"),
                 tooltip=["full_name", "position_bucket", "fantasy_points"],
             )
@@ -674,7 +721,9 @@ def _(alt, fantasy_leaderboard, get_roster, mo, pl):
     else:
         team_chart = mo.md("Add players to your roster to see this chart.")
 
-    dashboard_display = mo.vstack([leaderboard_chart, team_chart])
+    dashboard_display = mo.hstack(
+        [leaderboard_chart, team_chart], widths=[1, 1], gap=2, align="start"
+    )
     return (dashboard_display,)
 
 
