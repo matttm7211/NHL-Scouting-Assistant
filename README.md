@@ -17,6 +17,10 @@
 **What the AI step does:** The AI step turns the scout's free-text sentence into structured parameters: position, an age ceiling, and a team situation signal, which become the query's filters
 
 
+## Data sources
+
+Real data for `PLAYER_SEASON_STATS`, `PLAYERS`, `TEAMS`, `STANDINGS`, and `DRAFT_HISTORY` comes from the NHL's public stats API, `https://api.nhle.com/stats/rest/en` (`team`, `team/summary`, `skater/summary`, `skater/bios`, `goalie/summary`, `goalie/bios`), covering the 2019-20 through 2023-24 regular seasons. Downloaded 2026-12-11 by `db/fetch_data.py`, saved as raw JSON in `db/data/raw/`, and turned into tables by `db/build.py`.
+
 ## How to use it
 
 1. Open this folder in a terminal.

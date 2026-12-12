@@ -28,6 +28,16 @@ def fetch_json(url, params=None):
     return response.json()
 
 
+def fetch_team_reference():
+    """Gets the NHL's reference list of every team: numeric id, abbreviation, full name.
+
+    This is not season-specific. We need it because team/summary (below) only
+    gives a numeric teamId, but the skater and goalie stats endpoints only give
+    a text abbreviation (e.g. "PHI") - this is what connects the two.
+    """
+    return fetch_json(f"{STATS_BASE}/team")["data"]
+
+
 def fetch_team_summary(season):
     """Gets one season's team-level regular-season totals (games, wins, losses, points)."""
     url = f"{STATS_BASE}/team/summary"
@@ -36,8 +46,12 @@ def fetch_team_summary(season):
 
 
 def fetch_skater_stats(season):
-    """Gets every skater's regular-season totals for one season, paging through results."""
-    return fetch_all_pages(f"{STATS_BASE}/skater/summary", season)
+    """Gets every skater's regular-season totals for one season, one row per team played for.
+
+    isAggregate=false keeps a player traded mid-season as separate rows per
+    team, instead of one combined row with both teams' abbreviations.
+    """
+    return fetch_all_pages(f"{STATS_BASE}/skater/summary", season, extra_params={"isAggregate": "false"})
 
 
 def fetch_skater_bios(season):
@@ -46,8 +60,8 @@ def fetch_skater_bios(season):
 
 
 def fetch_goalie_stats(season):
-    """Gets every goalie's regular-season totals for one season, paging through results."""
-    return fetch_all_pages(f"{STATS_BASE}/goalie/summary", season)
+    """Gets every goalie's regular-season totals for one season, one row per team played for."""
+    return fetch_all_pages(f"{STATS_BASE}/goalie/summary", season, extra_params={"isAggregate": "false"})
 
 
 def fetch_goalie_bios(season):
@@ -55,8 +69,16 @@ def fetch_goalie_bios(season):
     return fetch_all_pages(f"{STATS_BASE}/goalie/bios", season)
 
 
-def fetch_all_pages(url, season, page_size=100):
-    """Gets every row for one season from a paged NHL stats endpoint, 100 rows at a time."""
+def fetch_all_pages(url, season, page_size=100, extra_params=None):
+    """Gets every row for one season from a paged NHL stats endpoint, 100 rows at a time.
+
+    The server always caps a response at 100 rows, no matter what limit we
+    ask for, so we do need to page through with start=0, 100, 200, ...
+    We also sort explicitly by playerId: without an explicit sort, the API's
+    default ordering isn't stable between separate requests, which caused
+    the same player to appear on two pages (or, worse, to be skipped
+    entirely) when we first tried this without a sort.
+    """
     rows = []
     start = 0
     while True:
@@ -64,7 +86,10 @@ def fetch_all_pages(url, season, page_size=100):
             "cayenneExp": f"seasonId={season} and gameTypeId=2",
             "start": start,
             "limit": page_size,
+            "sort": json.dumps([{"property": "playerId", "direction": "ASC"}]),
         }
+        if extra_params:
+            params.update(extra_params)
         page = fetch_json(url, params)["data"]
         rows.extend(page)
         if len(page) < page_size:
@@ -83,6 +108,10 @@ def save_raw(name, season, payload):
 
 
 def main():
+    team_reference = fetch_team_reference()
+    save_raw("team_reference", "all", team_reference)
+    print(f"team reference: {len(team_reference)} rows")
+
     for season in SEASONS:
         print(f"Fetching season {season}...")
 
