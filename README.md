@@ -5,7 +5,7 @@
 **Who will use it:** NHL scouts, assistant GMs, hockey analytics staff, or a knowledgeable hockey fan who wants to quickly browse surface level roster-fit candidates for a specific need. 
 
 
-**What they choose or type, and what they will see:** The user types a free-text sentence describing a player need (e.g. A young puck-moving defenseman for a team that's struggling) and picks a season. They see a ranked table of matching players with their stats and current team's standing, plus a chart comparing the candidates. 
+**What they choose or type, and what they will see:** The user types a free-text sentence describing a player need (e.g. A young puck-moving defenseman for a team that's struggling) and picks a season, and sees a ranked table of matching players with their stats and team standing, plus a comparison chart. They can also build and manage a fantasy roster from real players, track candidates on a watchlist, and see their team's fantasy points against a league leaderboard on a separate dashboard. 
 
 
 **Which table holds real data, and where it comes from:** `PLAYER_SEASON_STATS` (along with `TEAMS`, `STANDINDS`, and `DRAFT_HISTORY`) hold real data pulled from the NHL's public API. 
