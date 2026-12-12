@@ -69,7 +69,7 @@ Testing the sentence "a young puck-moving defenseman for a team that's strugglin
 
 What I changed: I added a small function that runs on whatever the model sends back and maps common synonyms onto the three tiers before the filter runs - words like "struggling," "bad," "tanking," and "lottery" all map to "rebuilding," with similar lists for the other two. That way the filter still works even when the model doesn't use the exact word I asked for.
 
-How I knew: I didn't just read the code and assume it was right - I ran an actual search with a team-strength word in it and looked at who came back. Seeing Colorado and Tampa Bay players at the top of a "struggling team" search was the giveaway, since I know both were strong teams in that stretch of seasons.
+How I knew: I didn't just read the code and assume it was right - I ran an actual search with a team-strength word in it and looked at who came back. Seeing Colorado and Tampa Bay players at the top of a "struggling team" search was the giveaway, since I know both were strong teams in that stretch of seasons. As seen in commit `cc5bf7b`.
 
 ## Going further
 
