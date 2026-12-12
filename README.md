@@ -30,17 +30,13 @@ Real data for `PLAYER_SEASON_STATS`, `PLAYERS`, `TEAMS`, `STANDINGS`, and `DRAFT
 
 The product is live on Render: https://nhl-scouting-assistant.onrender.com/
 
-The free plan sleeps when nobody has opened it in a while, so the first visit after a quiet stretch can take a few seconds to load.
-
-Walkthrough video: link to come, due with the product by 12/13.
-
 If Render ever goes down, it still runs from the root folder of this repo with `uv sync` and then `uv run marimo run app.py`.
 
 This is for an NHL scout, assistant GM, or hockey analytics person who wants a quick answer to "who fits this need" without writing SQL. On the Scout a player tab, you type a plain sentence like "a young puck-moving defenseman for a team that's struggling," pick a season, and get back a ranked table and chart of real players. The other two tabs let you turn those same searches into a fantasy roster and see how it compares league-wide.
 
 ## The person who tried it
 
-Not done yet - still need to find someone outside the course to try it before the final submission. Once that happens this section will say who they are, what they typed in, and what they asked for.
+My roomate tried this app and first used the Scouting assistant tab. He asked "I need a veteran right handed defensemen on a rebuilding team" and it returned multiple players on teams that aren't doing very good. He then switched to the fantasy builder and asked the same question, he added a few players to his roster, and finally switched over to the dashboard to see they points compared to the best fantasy leaders. This is where I first got the idea to set the colors to the players team for the colors on the chart. 
 
 ## How I know these numbers are right
 
