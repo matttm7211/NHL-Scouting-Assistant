@@ -31,6 +31,7 @@ def _():
 
     import altair as alt
     import duckdb
+    import polars as pl
     import requests
     from dotenv import load_dotenv
 
@@ -46,6 +47,7 @@ def _():
         alt,
         duckdb,
         json,
+        pl,
         requests,
     )
 
@@ -231,12 +233,16 @@ def _(
 
 
 @app.cell
-def _(alt, candidates, mo, position_type, run_button):
+def _(alt, candidates, mo, pl, position_type, run_button):
     mo.stop(not run_button.value or not candidates)
 
     metric = "points" if position_type == "skater" else "save_pct"
+    # Altair needs a real dataframe (not a plain list of dicts) to read each
+    # column's type - polars is already installed alongside marimo, so we
+    # avoid adding pandas just for this.
+    candidates_df = pl.DataFrame(candidates)
     chart = (
-        alt.Chart(alt.Data(values=candidates))
+        alt.Chart(candidates_df)
         .mark_bar()
         .encode(
             x=alt.X("full_name:N", sort="-y", title="Player"),
