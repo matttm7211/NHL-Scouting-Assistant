@@ -479,39 +479,39 @@ def _(
     status_lines = []
 
     if mode_toggle.value == "Watchlist":
-        watchlist = dict(get_watchlist())
-        for player in checked_players:
-            watchlist[player["player_id"]] = player
-        set_watchlist(watchlist)
+        _watchlist = dict(get_watchlist())
+        for _player in checked_players:
+            _watchlist[_player["player_id"]] = _player
+        set_watchlist(_watchlist)
         status_lines.append(f"Added {len(checked_players)} player(s) to your watchlist.")
     else:
-        roster = dict(get_roster())
+        _roster = dict(get_roster())
         overflow = []
         added_count = 0
-        for player in checked_players:
-            if player["player_id"] in roster:
+        for _player in checked_players:
+            if _player["player_id"] in _roster:
                 continue  # already on the roster, nothing to do
-            bucket = player["position_bucket"]
+            _bucket = _player["position_bucket"]
             current_count = sum(
-                1 for p in roster.values() if p["position_bucket"] == bucket
+                1 for p in _roster.values() if p["position_bucket"] == _bucket
             )
-            if current_count < ROSTER_CAPS[bucket]:
-                roster[player["player_id"]] = player
+            if current_count < ROSTER_CAPS[_bucket]:
+                _roster[_player["player_id"]] = _player
                 added_count += 1
             else:
-                overflow.append(player)
-        set_roster(roster)
+                overflow.append(_player)
+        set_roster(_roster)
         status_lines.append(f"Added {added_count} player(s) to your roster.")
 
         if overflow:
             # Only the first overflowing player gets a swap prompt right
             # away, to keep the drop-someone panel to one decision at a
             # time - the simplest version of this that still works.
-            bucket = overflow[0]["position_bucket"]
+            _bucket = overflow[0]["position_bucket"]
             incoming = overflow[0]
-            set_pending_swap({"position_bucket": bucket, "incoming": incoming})
+            set_pending_swap({"position_bucket": _bucket, "incoming": incoming})
             status_lines.append(
-                f"Your {BUCKET_LABELS[bucket]} list is full - resolve the swap "
+                f"Your {BUCKET_LABELS[_bucket]} list is full - resolve the swap "
                 f"below for {incoming['full_name']}."
             )
             if len(overflow) > 1:
@@ -529,15 +529,15 @@ def _(BUCKET_LABELS, get_pending_swap, get_roster, mo):
     pending_swap = get_pending_swap()
     mo.stop(pending_swap is None)
 
-    roster = get_roster()
-    bucket = pending_swap["position_bucket"]
-    same_position = [p for p in roster.values() if p["position_bucket"] == bucket]
+    _roster = get_roster()
+    _bucket = pending_swap["position_bucket"]
+    same_position = [p for p in _roster.values() if p["position_bucket"] == _bucket]
 
     drop_table = mo.ui.table(
         same_position,
         selection="single",
         label=(
-            f"Your {BUCKET_LABELS[bucket]} list is full - pick one to drop "
+            f"Your {BUCKET_LABELS[_bucket]} list is full - pick one to drop "
             f"for {pending_swap['incoming']['full_name']}"
         ),
     )
@@ -568,10 +568,10 @@ def _(
         if len(chosen_to_drop) != 1:
             mo.md("Pick exactly one player to drop, then click **Confirm swap** again.")
         else:
-            roster = dict(get_roster())
-            del roster[chosen_to_drop[0]["player_id"]]
-            roster[pending_swap["incoming"]["player_id"]] = pending_swap["incoming"]
-            set_roster(roster)
+            _roster = dict(get_roster())
+            del _roster[chosen_to_drop[0]["player_id"]]
+            _roster[pending_swap["incoming"]["player_id"]] = pending_swap["incoming"]
+            set_roster(_roster)
             set_pending_swap(None)
             mo.md(f"Swapped in {pending_swap['incoming']['full_name']}.")
     return
@@ -579,10 +579,10 @@ def _(
 
 @app.cell
 def _(get_roster, get_watchlist, mo):
-    roster = get_roster()
+    _roster = get_roster()
     counts = {"F": 0, "D": 0, "G": 0}
-    for player in roster.values():
-        counts[player["position_bucket"]] += 1
+    for _player in _roster.values():
+        counts[_player["position_bucket"]] += 1
 
     mo.vstack(
         [
@@ -590,7 +590,7 @@ def _(get_roster, get_watchlist, mo):
                 f"**Your roster** - forwards {counts['F']}/15, "
                 f"defensemen {counts['D']}/12, goalies {counts['G']}/3"
             ),
-            mo.ui.table(list(roster.values()), label="Roster"),
+            mo.ui.table(list(_roster.values()), label="Roster"),
             mo.md("**Your watchlist**"),
             mo.ui.table(list(get_watchlist().values()), label="Watchlist"),
         ]
