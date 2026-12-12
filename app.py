@@ -60,6 +60,49 @@ def _(DB_PATH, duckdb):
 
 
 @app.cell
+def _():
+    # Each team's real primary brand color, keyed by its tri-code, so charts
+    # can color bars by team instead of a default single color. A few teams
+    # share a similar red/navy (that's true of their real colors too) - teams
+    # not in this dict (there shouldn't be any in our data) fall back to grey.
+    NHL_TEAM_COLORS = {
+        "ANA": "#F47A38",
+        "ARI": "#8C2633",
+        "BOS": "#FFB81C",
+        "BUF": "#002654",
+        "CGY": "#C8102E",
+        "CAR": "#CC0000",
+        "CHI": "#CF0A2C",
+        "COL": "#6F263D",
+        "CBJ": "#002654",
+        "DAL": "#006847",
+        "DET": "#CE1126",
+        "EDM": "#FF4C00",
+        "FLA": "#C8102E",
+        "LAK": "#111111",
+        "MIN": "#154734",
+        "MTL": "#AF1E2D",
+        "NSH": "#FFB81C",
+        "NJD": "#CE1126",
+        "NYI": "#00539B",
+        "NYR": "#0038A8",
+        "OTT": "#C52032",
+        "PHI": "#F74902",
+        "PIT": "#FCB514",
+        "SJS": "#006D75",
+        "SEA": "#001628",
+        "STL": "#002F87",
+        "TBL": "#002868",
+        "TOR": "#00205B",
+        "VAN": "#00843D",
+        "VGK": "#B4975A",
+        "WSH": "#041E42",
+        "WPG": "#004C97",
+    }
+    return (NHL_TEAM_COLORS,)
+
+
+@app.cell
 def _(mo):
     need_input = mo.ui.text_area(
         label="Describe the player you need",
@@ -87,9 +130,10 @@ def _(mo):
 def _(OPENROUTER_API_KEY, OPENROUTER_MODEL, json, requests):
     def parse_scouting_need(sentence):
         """Sends the scout's sentence to an OpenRouter model and gets back
-        a position, an age ceiling, a team-situation signal, and a specific
-        team name if one was mentioned, as JSON. This is the AI step: it
-        turns free text into the exact parameters the SQL query below needs.
+        a position, an age ceiling, a team-situation signal, a specific team
+        name if one was mentioned, and a shooting/catching hand, as JSON.
+        This is the AI step: it turns free text into the exact parameters
+        the SQL query below needs.
         """
         system_prompt = (
             "You read a hockey scout's one-sentence description of the player "
@@ -101,7 +145,10 @@ def _(OPENROUTER_API_KEY, OPENROUTER_MODEL, json, requests):
             '"team_situation": one of "contending", "bubble", "rebuilding", or "any"; '
             '"team": the NHL team mentioned, in whatever form the sentence used '
             '(a city, a nickname, or a full name, e.g. "Rangers" or "New Jersey '
-            'Devils"), or null if no specific team is mentioned. '
+            'Devils"), or null if no specific team is mentioned; '
+            '"shoots": "L" or "R" if the sentence asks for a left- or '
+            "right-handed player (this is the player's shooting or catching "
+            'hand, not their position), otherwise "any". '
             "Reply with only the JSON object and nothing else."
         )
         response = requests.post(
@@ -132,6 +179,42 @@ def _(conn):
         columns = [description[0] for description in cursor.description]
         return [dict(zip(columns, row)) for row in cursor.fetchall()]
 
+    def normalize_team_situation(raw):
+        """The AI step is asked to reply with exactly "contending", "bubble",
+        "rebuilding", or "any", but a model doesn't always obey that enum -
+        it will sometimes echo back the user's own word (e.g. "struggling")
+        instead of mapping it. Caught this by testing "a team that's
+        struggling": the filter silently did nothing because "struggling"
+        isn't one of the three keys the SQL below checks for, so every team
+        tier - including Colorado and Tampa Bay - passed through. This is a
+        code-side safety net that maps common synonyms onto our three tiers
+        even when the model's raw answer doesn't match the enum exactly."""
+        if not raw:
+            return "any"
+        cleaned = "".join(ch if ch.isalpha() else " " for ch in str(raw).lower())
+        tokens = set(cleaned.split())
+
+        rebuilding_words = {
+            "rebuilding", "struggling", "struggle", "bad", "weak", "losing",
+            "lose", "tanking", "poor", "lottery", "worst", "awful", "terrible",
+        }
+        contending_words = {
+            "contending", "contend", "good", "strong", "playoff", "playoffs",
+            "winning", "win", "elite", "best", "top", "cup",
+        }
+        bubble_words = {
+            "bubble", "average", "mediocre", "middling", "borderline",
+            "close", "wildcard",
+        }
+
+        if tokens & rebuilding_words:
+            return "rebuilding"
+        if tokens & contending_words:
+            return "contending"
+        if tokens & bubble_words:
+            return "bubble"
+        return raw if raw in ("contending", "bubble", "rebuilding", "any") else "any"
+
     def find_candidates(season, filters):
         """Runs the core join: player_season_stats -> players -> teams -> standings,
         filtered by the season the user picked and the AI step's parsed need.
@@ -141,9 +224,14 @@ def _(conn):
         """
         position = filters.get("position") or "any"
         age_ceiling = filters.get("age_ceiling")
-        team_situation = filters.get("team_situation") or "any"
+        team_situation = normalize_team_situation(filters.get("team_situation"))
 
         position_type = "goalie" if position == "G" else "skater"
+
+        # Birth year vs. the season's starting year is an approximation of
+        # age (it ignores the exact birth month), which is fine both for the
+        # age filter below and for the age column shown in the table.
+        season_start_year = season // 10000
 
         where_clauses = ["pss.season = ?", "pss.position_type = ?"]
         params = [season, position_type]
@@ -155,10 +243,6 @@ def _(conn):
             params.append(position)
 
         if isinstance(age_ceiling, (int, float)):
-            # Birth year vs. the season's starting year is an approximation of
-            # age (it ignores the exact birth month), which is fine for a
-            # scouting-level filter.
-            season_start_year = season // 10000
             where_clauses.append("(? - EXTRACT(YEAR FROM p.birth_date)) <= ?")
             params.extend([season_start_year, age_ceiling])
 
@@ -174,6 +258,11 @@ def _(conn):
             # "New York Rangers" and "NJD" matches via the exact code.
             where_clauses.append("(t.full_name ILIKE ? OR t.team_id = ?)")
             params.extend([f"%{team}%", team.upper()])
+
+        shoots = filters.get("shoots")
+        if shoots in ("L", "R"):
+            where_clauses.append("p.shoots_catches = ?")
+            params.append(shoots)
 
         # A player with only a handful of games can show an extreme rate
         # (one shutout in one start is a 1.000 save pct). Instead of hiding
@@ -203,6 +292,8 @@ def _(conn):
             SELECT
                 p.full_name,
                 p.position,
+                p.shoots_catches,
+                CAST(? - EXTRACT(YEAR FROM p.birth_date) AS INTEGER) AS age,
                 p.birth_date,
                 pss.team_id,
                 t.full_name AS team_full_name,
@@ -237,7 +328,9 @@ def _(conn):
             ORDER BY score DESC
             LIMIT 15
         """
-        full_params = [season, position_type, GOALIE_K, GOALIE_K, SKATER_K, SKATER_K] + params
+        full_params = [
+            season, position_type, season_start_year, GOALIE_K, GOALIE_K, SKATER_K, SKATER_K
+        ] + params
         cursor = conn.execute(sql, full_params)
         return rows_to_dicts(cursor), position_type
 
@@ -272,7 +365,7 @@ def _(
 
 
 @app.cell
-def _(alt, candidates, mo, pl, position_type):
+def _(NHL_TEAM_COLORS, alt, candidates, mo, pl, position_type):
     if not candidates:
         scouting_chart_display = mo.md("Run a search above to see this chart.")
     else:
@@ -286,12 +379,21 @@ def _(alt, candidates, mo, pl, position_type):
         candidates_df = pl.DataFrame(candidates)
         # Horizontal bars (name on y, value on x) so player names read
         # left-to-right instead of being rotated or truncated on an x-axis.
+        # Bars are colored by each candidate's real team color.
         scouting_chart_display = (
             alt.Chart(candidates_df)
             .mark_bar()
             .encode(
                 y=alt.Y("full_name:N", sort="-x", title="Player"),
                 x=alt.X("score:Q", title="score (sample-size adjusted)"),
+                color=alt.Color(
+                    "team_id:N",
+                    title="Team",
+                    scale=alt.Scale(
+                        domain=list(NHL_TEAM_COLORS.keys()),
+                        range=list(NHL_TEAM_COLORS.values()),
+                    ),
+                ),
                 tooltip=["full_name", "team_full_name", raw_metric, "score", "games_played"],
             )
             .properties(title="Candidates by score")
@@ -379,6 +481,9 @@ def _(FANTASY_SEASON, conn):
         position = filters.get("position") or "any"
         age_ceiling = filters.get("age_ceiling")
         position_type = "goalie" if position == "G" else "skater"
+        # Same birth-year approximation the scouting query above uses, needed
+        # both for the age filter below and for the age column in the table.
+        season_start_year = FANTASY_SEASON // 10000
 
         where_clauses = ["pss.season = ?", "pss.position_type = ?"]
         params = [FANTASY_SEASON, position_type]
@@ -390,8 +495,6 @@ def _(FANTASY_SEASON, conn):
             params.append(position)
 
         if isinstance(age_ceiling, (int, float)):
-            # Same birth-year approximation the scouting query above uses.
-            season_start_year = FANTASY_SEASON // 10000
             where_clauses.append("(? - EXTRACT(YEAR FROM p.birth_date)) <= ?")
             params.extend([season_start_year, age_ceiling])
 
@@ -401,16 +504,24 @@ def _(FANTASY_SEASON, conn):
             where_clauses.append("(t.full_name ILIKE ? OR t.team_id = ?)")
             params.extend([f"%{team}%", team.upper()])
 
+        shoots = filters.get("shoots")
+        if shoots in ("L", "R"):
+            where_clauses.append("p.shoots_catches = ?")
+            params.append(shoots)
+
         sql = f"""
             SELECT
                 p.player_id,
                 p.full_name,
                 p.position,
+                p.shoots_catches,
+                CAST(? - EXTRACT(YEAR FROM p.birth_date) AS INTEGER) AS age,
                 CASE
                     WHEN p.position IN ('C', 'L', 'R') THEN 'F'
                     WHEN p.position = 'D' THEN 'D'
                     ELSE 'G'
                 END AS position_bucket,
+                t.team_id,
                 t.full_name AS team_full_name,
                 pss.games_played,
                 pss.goals,
@@ -436,7 +547,8 @@ def _(FANTASY_SEASON, conn):
             ORDER BY fantasy_points DESC
             LIMIT 25
         """
-        cursor = conn.execute(sql, params)
+        full_params = [season_start_year] + params
+        cursor = conn.execute(sql, full_params)
         return rows_to_dicts(cursor)
 
     return (find_fantasy_candidates,)
@@ -646,15 +758,8 @@ def _(get_roster, get_watchlist, mo):
         [
             mo.md("**Your team**"),
             roster_stats_display,
-            mo.hstack(
-                [
-                    mo.ui.table(list(_roster.values()), label="Roster"),
-                    mo.ui.table(list(get_watchlist().values()), label="Watchlist"),
-                ],
-                widths=[1, 1],
-                gap=2,
-                align="start",
-            ),
+            mo.ui.table(list(_roster.values()), label="Roster"),
+            mo.ui.table(list(get_watchlist().values()), label="Watchlist"),
         ]
     )
     return (roster_display,)
@@ -674,10 +779,12 @@ def _(FANTASY_SEASON, conn):
         sql = """
             SELECT
                 p.full_name,
+                t.team_id,
                 pss.points,
                 ROUND(pss.goals * 3 + pss.assists * 2, 1) AS fantasy_points
             FROM player_season_stats pss
             JOIN players p ON pss.player_id = p.player_id
+            JOIN teams t ON pss.team_id = t.team_id
             WHERE pss.season = ? AND pss.position_type = 'skater'
             ORDER BY fantasy_points DESC
             LIMIT 10
@@ -689,17 +796,24 @@ def _(FANTASY_SEASON, conn):
 
 
 @app.cell
-def _(alt, fantasy_leaderboard, get_roster, mo, pl):
+def _(NHL_TEAM_COLORS, alt, fantasy_leaderboard, get_roster, mo, pl):
+    _team_color_scale = alt.Scale(
+        domain=list(NHL_TEAM_COLORS.keys()), range=list(NHL_TEAM_COLORS.values())
+    )
+
     leaderboard_df = pl.DataFrame(fantasy_leaderboard())
     # Horizontal bars (name on y, value on x) so player names read
     # left-to-right instead of being rotated or truncated on an x-axis.
+    # Bars are colored by each player's real team color, same as the
+    # scouting chart.
     leaderboard_chart = (
         alt.Chart(leaderboard_df)
         .mark_bar()
         .encode(
             y=alt.Y("full_name:N", sort="-x", title="Player"),
             x=alt.X("fantasy_points:Q"),
-            tooltip=["full_name", "points", "fantasy_points"],
+            color=alt.Color("team_id:N", title="Team", scale=_team_color_scale),
+            tooltip=["full_name", "team_id", "points", "fantasy_points"],
         )
         .properties(title="Top 10 skaters by fantasy points, 2023-24")
     )
@@ -713,8 +827,8 @@ def _(alt, fantasy_leaderboard, get_roster, mo, pl):
             .encode(
                 y=alt.Y("full_name:N", sort="-x", title="Player"),
                 x=alt.X("fantasy_points:Q"),
-                color=alt.Color("position_bucket:N", title="Position"),
-                tooltip=["full_name", "position_bucket", "fantasy_points"],
+                color=alt.Color("team_id:N", title="Team", scale=_team_color_scale),
+                tooltip=["full_name", "position_bucket", "team_id", "fantasy_points"],
             )
             .properties(title="Your roster by fantasy points")
         )
