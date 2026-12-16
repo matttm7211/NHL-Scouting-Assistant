@@ -13,6 +13,91 @@ def _():
 
 @app.cell
 def _(mo):
+    # A single injected <style> block that reskins the whole app: a
+    # hockey-rink color palette (navy/ice-blue primary, crisp light
+    # background) pushed through marimo's shared CSS variables so it
+    # cascades into every built-in component (buttons, tabs, stats,
+    # callouts) without needing a separate CSS file, plus a couple of
+    # heading/typography rules scoped to the markdown blocks we write
+    # ourselves (the intro text above each tab).
+    _css = """
+    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap');
+
+    :root {
+        --background: #f3f6fb;
+        --foreground: #0b1f3a;
+        --card: #ffffff;
+        --card-foreground: #0b1f3a;
+        --popover: #ffffff;
+        --popover-foreground: #0b1f3a;
+        --primary: #0b3d91;
+        --primary-foreground: #ffffff;
+        --secondary: #e6edf7;
+        --secondary-foreground: #0b3d91;
+        --muted: #eef2f8;
+        --muted-foreground: #5b6b85;
+        --accent: #eaf2fe;
+        --accent-foreground: #0b3d91;
+        --destructive: #d6334c;
+        --destructive-foreground: #ffffff;
+        --border: #dbe3ee;
+        --input: #dbe3ee;
+        --ring: #1c7ed6;
+        --radius: 12px;
+
+        --marimo-heading-font: "Space Grotesk", "Inter", sans-serif;
+        --marimo-text-font: "Inter", sans-serif;
+    }
+
+    body {
+        background: var(--background);
+        font-family: var(--marimo-text-font);
+    }
+
+    .markdown h1 {
+        font-family: var(--marimo-heading-font);
+        color: var(--primary);
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        border-bottom: 3px solid var(--ring);
+        padding-bottom: 0.4rem;
+        margin-bottom: 0.75rem;
+    }
+
+    .markdown h2 {
+        font-family: var(--marimo-heading-font);
+        color: var(--primary);
+        font-weight: 600;
+        text-transform: uppercase;
+        font-size: 1.05rem;
+        letter-spacing: 0.06em;
+        margin-top: 1.75rem;
+        margin-bottom: 0.5rem;
+    }
+
+    .markdown p {
+        color: var(--muted-foreground);
+        line-height: 1.65;
+    }
+
+    .markdown strong {
+        color: var(--foreground);
+    }
+
+    table {
+        border-collapse: collapse;
+    }
+    th {
+        background: var(--secondary);
+        color: var(--secondary-foreground);
+    }
+    """
+    custom_style = mo.Html(f"<style>{_css}</style>")
+    return (custom_style,)
+
+
+@app.cell
+def _(mo):
     scouting_intro = mo.md("""
     # NHL Scouting Assistant
 
@@ -880,6 +965,7 @@ def _(NHL_TEAM_COLORS, alt, fantasy_leaderboard, get_roster, mo, pl):
 def _(
     add_button,
     add_status_display,
+    custom_style,
     dashboard_display,
     fantasy_intro,
     fantasy_need_input,
@@ -920,12 +1006,17 @@ def _(
     )
     dashboard_tab = mo.vstack([mo.md("## Dashboard"), dashboard_display, verify_display])
 
-    mo.tabs(
-        {
-            "Scout a player": scouting_tab,
-            "Build your fantasy team": fantasy_tab,
-            "Dashboard": dashboard_tab,
-        }
+    mo.vstack(
+        [
+            custom_style,
+            mo.tabs(
+                {
+                    "Scout a player": scouting_tab,
+                    "Build your fantasy team": fantasy_tab,
+                    "Dashboard": dashboard_tab,
+                }
+            ),
+        ]
     )
     return
 
