@@ -13,39 +13,43 @@ def _():
 
 @app.cell
 def _(mo):
-    # A single injected <style> block that reskins the whole app: a
-    # hockey-rink color palette (navy/ice-blue primary, crisp light
-    # background) pushed through marimo's shared CSS variables so it
-    # cascades into every built-in component (buttons, tabs, stats,
-    # callouts) without needing a separate CSS file, plus a couple of
-    # heading/typography rules scoped to the markdown blocks we write
-    # ourselves (the intro text above each tab).
+    # A single injected <style> block that reskins the whole app: a bold,
+    # high-contrast "editorial" look (near-black text and bars, a deep
+    # maroon accent, a warm off-white page background, square-edged cards
+    # and buttons, thin rule dividers, and a chunky condensed display font
+    # for headings) inspired by two reference screenshots the user shared
+    # - a dark-sidebar personal site and a stark black/white sports-event
+    # page. Pushed through marimo's shared CSS variables so it cascades
+    # into every built-in component (buttons, tabs, stats, callouts)
+    # without needing a separate CSS file, plus a few typography rules
+    # scoped to the markdown blocks we write ourselves (the intro text
+    # above each tab).
     _css = """
-    @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800;900&family=Inter:wght@400;500;600&display=swap');
 
     :root {
-        --background: #f3f6fb;
-        --foreground: #0b1f3a;
+        --background: #faf9f6;
+        --foreground: #141414;
         --card: #ffffff;
-        --card-foreground: #0b1f3a;
+        --card-foreground: #141414;
         --popover: #ffffff;
-        --popover-foreground: #0b1f3a;
-        --primary: #0b3d91;
+        --popover-foreground: #141414;
+        --primary: #6e2a3a;
         --primary-foreground: #ffffff;
-        --secondary: #e6edf7;
-        --secondary-foreground: #0b3d91;
-        --muted: #eef2f8;
-        --muted-foreground: #5b6b85;
-        --accent: #eaf2fe;
-        --accent-foreground: #0b3d91;
-        --destructive: #d6334c;
+        --secondary: #141414;
+        --secondary-foreground: #faf9f6;
+        --muted: #f1efe9;
+        --muted-foreground: #5c574f;
+        --accent: #f1e5e8;
+        --accent-foreground: #6e2a3a;
+        --destructive: #a8283f;
         --destructive-foreground: #ffffff;
-        --border: #dbe3ee;
-        --input: #dbe3ee;
-        --ring: #1c7ed6;
-        --radius: 12px;
+        --border: #e3e0d8;
+        --input: #e3e0d8;
+        --ring: #6e2a3a;
+        --radius: 2px;
 
-        --marimo-heading-font: "Space Grotesk", "Inter", sans-serif;
+        --marimo-heading-font: "Archivo", "Inter", sans-serif;
         --marimo-text-font: "Inter", sans-serif;
     }
 
@@ -56,32 +60,50 @@ def _(mo):
 
     .markdown h1 {
         font-family: var(--marimo-heading-font);
-        color: var(--primary);
-        font-weight: 700;
-        letter-spacing: -0.01em;
-        border-bottom: 3px solid var(--ring);
-        padding-bottom: 0.4rem;
+        color: var(--foreground);
+        font-weight: 800;
+        font-size: 2.4rem;
+        letter-spacing: -0.02em;
+        line-height: 1.05;
+        border-bottom: 4px solid var(--primary);
+        padding-bottom: 0.5rem;
         margin-bottom: 0.75rem;
+        display: inline-block;
     }
 
     .markdown h2 {
         font-family: var(--marimo-heading-font);
         color: var(--primary);
-        font-weight: 600;
+        font-weight: 700;
         text-transform: uppercase;
-        font-size: 1.05rem;
-        letter-spacing: 0.06em;
-        margin-top: 1.75rem;
-        margin-bottom: 0.5rem;
+        font-size: 0.95rem;
+        letter-spacing: 0.12em;
+        border-top: 1px solid var(--border);
+        padding-top: 1.25rem;
+        margin-top: 2rem;
+        margin-bottom: 0.75rem;
     }
 
     .markdown p {
         color: var(--muted-foreground);
-        line-height: 1.65;
+        line-height: 1.6;
+        max-width: 70ch;
     }
 
     .markdown strong {
         color: var(--foreground);
+    }
+
+    hr {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: 2rem 0;
+    }
+
+    button {
+        border-radius: var(--radius) !important;
+        letter-spacing: 0.04em;
+        font-weight: 600;
     }
 
     table {
@@ -90,6 +112,9 @@ def _(mo):
     th {
         background: var(--secondary);
         color: var(--secondary-foreground);
+        text-transform: uppercase;
+        font-size: 0.75rem;
+        letter-spacing: 0.08em;
     }
     """
     custom_style = mo.Html(f"<style>{_css}</style>")
